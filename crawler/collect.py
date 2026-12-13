@@ -34,6 +34,27 @@ UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
 CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+KANA = re.compile(r"[\u3040-\u30ff]")
+HANGUL = re.compile(r"[\uac00-\ud7af]")
+ARABIC = re.compile(r"[\u0600-\u06ff]")
+DEVA = re.compile(r"[\u0900-\u097f]")
+CYR = re.compile(r"[\u0400-\u04ff]")
+LANG_LABEL = {l["code"]: l["label"] for l in LANGS}
+
+
+def script_lang(title):
+    """用文字本身纠正亚马逊分类偶尔标错的语言。"""
+    if KANA.search(title):
+        return "ja"
+    if HANGUL.search(title):
+        return "ko"
+    if ARABIC.search(title):
+        return "ar"
+    if DEVA.search(title):
+        return "hi"
+    if CYR.search(title):
+        return "ru"
+    return ""
 
 STOP = {"Foreign Languages", "Foreign Language Fiction", "Foreign Language Nonfiction",
         "Foreign Language Study", "Kindle eBooks", "Books", "Kindle Store", "General",
@@ -438,6 +459,12 @@ def publish(raw):
         if key not in best or rank(b) > rank(best[key]):
             best[key] = b
     published = list(best.values())
+    for b in published:
+        sl = script_lang(b.get("title", ""))
+        if sl and sl != b.get("lang"):
+            b["lang"] = sl
+            b["lang_label"] = LANG_LABEL.get(sl, b.get("lang_label", ""))
+
     valid = set(CAT_ZH.values())
     for b in published:
         if b.get("cat") not in valid:

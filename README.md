@@ -1,6 +1,8 @@
-# 亚马逊中文免费 Kindle 书
+# 免费 Kindle 电子书 · 每日更新
 
-每天自动收集 amazon.com 上标价 $0.00、语言为中文的 Kindle 电子书，生成一个可搜索的静态站点。
+每天自动收集 amazon.com 上标价 $0.00 的多语言 Kindle 电子书（中文、日本語、한국어、Français、Deutsch、Español、Italiano、Português、Русский、Nederlands、العربية、हिन्दी），生成一个亚马逊风格的静态站点。
+
+线上地址：https://dwwjshshw.github.io/
 
 - 站点：`site/index.html`（纯静态，无构建步骤）
 - 数据：`site/data/books.json`、`site/data/meta.json`
@@ -9,11 +11,13 @@
 
 ## 工作原理
 
-1. **列表页**：抓 `Kindle eBooks → Foreign Languages → Chinese (Simplified)` 分类（node `7735167011`）、中文小说分类（`7588761011`），再加一批中文关键词，全部带 `p_36:-0`（价格 ≤ 0）过滤。得到"当前免费"的 ASIN 集合。这是每天的固定成本，约 60–120 个请求。
+1. **列表页**：按 `crawler/langs.py` 里每种语言的分类节点（Kindle eBooks → Foreign Languages → 各语言）按"热度"和"上新"两种排序翻页，再加每种语言的母语关键词搜索，全部带 `p_36:-0`（价格 ≤ 0）过滤。官方分类本身并不完整，关键词一轮用来补被归到其它分类的书。
 2. **新书**：只有从没见过的 ASIN 才打开商品页，抓简介、作者、封面、语言、出版社、页数、评分，并**再次核验价格确实是 0**（亚马逊的价格筛选并不严格，会混进收费书）。
 3. **老书**：只更新列表页字段；连续 3 天没出现在免费列表里的标记 `active=false`，从站点移除。
 4. **复核**：每天随机抽 25 本老书重新打开商品页，确认仍然免费。
-5. **发布**：按封面图去重（同一本书的英文名/中文名版本会合并），输出 `books.json`。
+5. **发布**：按封面图去重（同一本书的英文名/中文名版本会合并），用标题文字（假名、谚文、西里尔、阿拉伯、天城文）纠正亚马逊偶尔标错的语言，输出 `books.json`。
+
+请求失败会重试 5 次（退避 5s→20s→60s→180s→300s）；整批抓不到时等 30 分钟再来一轮，默认最多 3 轮（`--retry-rounds` / `--retry-wait` 可调）。
 
 任何一步被亚马逊限流（返回空页面 / 验证码），脚本会**保留上一次的数据并返回非 0 退出码**，所以线上站点不会变成空白页，但 GitHub Actions 会标红提醒。
 
@@ -34,17 +38,14 @@ cd site && python3 -m http.server 8765
 # 打开 http://127.0.0.1:8765
 ```
 
-## 部署到 Cloudflare Pages
+## 部署
 
-1. 把这个仓库推到 GitHub（默认分支 `main`）。
-2. Cloudflare Dashboard → **Workers & Pages → Create → Pages → Connect to Git**，选择本仓库。
-3. 构建设置：
-   - Framework preset：`None`
-   - Build command：留空
-   - Build output directory：`site`
-4. 保存并部署，之后每次 `site/` 下的数据被 GitHub Actions 更新并提交，Pages 会自动重新部署。
+站点跑在 GitHub Pages（用户站仓库 `dwwjshshw.github.io`），由 `.github/workflows/pages.yml` 构建和发布：
 
-GitHub Actions 工作流在 `.github/workflows/daily-collect.yml`，每天 22:00 UTC（北京时间 06:00）运行，也可以在 Actions 页面手动 `Run workflow`。它会把更新的 `data/`、`site/data/` 提交回仓库，提交信息形如 `data: 2026-12-14`。
+- `push` 到 `main`：只重新部署现有数据；
+- `schedule`（每天 22:00 UTC / 北京时间 06:00）或手动 `Run workflow`：先抓数据、提交，再部署。
+
+Pages 需要在仓库 Settings → Pages 里把 Source 设为 **GitHub Actions**（本仓库已配置好）。
 
 ## 已知限制
 
