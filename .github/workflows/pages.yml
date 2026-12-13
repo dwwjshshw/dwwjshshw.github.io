@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
 
@@ -30,7 +30,7 @@ jobs:
 
       - name: Collect free Chinese Kindle books
         if: github.event_name != 'push'
-        run: python crawler/collect.py --pages 48 --workers 4 --verify 25
+        run: python crawler/collect.py --workers 4 --max-new 400 --verify 25 --retry-rounds 3 --retry-wait 1800
 
       - name: Commit updated data
         if: github.event_name != 'push'
