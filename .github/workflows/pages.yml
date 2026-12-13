@@ -1,6 +1,8 @@
-name: daily-collect
+name: pages
 
 on:
+  push:
+    branches: [main]
   schedule:
     # 22:00 UTC = 北京时间 06:00
     - cron: "0 22 * * *"
@@ -8,13 +10,15 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 concurrency:
-  group: daily-collect
+  group: pages
   cancel-in-progress: false
 
 jobs:
-  collect:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -24,11 +28,12 @@ jobs:
         with:
           python-version: "3.12"
 
-
       - name: Collect free Chinese Kindle books
+        if: github.event_name != 'push'
         run: python crawler/collect.py --pages 48 --workers 4 --verify 25
 
       - name: Commit updated data
+        if: github.event_name != 'push'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -39,3 +44,19 @@ jobs:
             git commit -m "data: $(date -u +%F)"
             git push
           fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
