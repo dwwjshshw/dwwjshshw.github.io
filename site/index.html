@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>亚马逊美区 · 中文免费 Kindle 书</title>
+<meta name="description" content="每天自动收集 amazon.com 上标价 $0.00 的中文 Kindle 电子书，含封面、简介、作者与直达链接。">
+<style>
+:root{
+  --paper:#f6f1e7; --ink:#1f1b16; --muted:#7a7066; --line:#e2d9c9;
+  --accent:#8a5a2b; --accent2:#b07a3f; --card:#fffdf8;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  line-height:1.5}
+header{position:sticky;top:0;z-index:20;background:rgba(246,241,231,.96);
+  backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:18px 22px 12px}
+h1{margin:0 0 4px;font-size:19px;letter-spacing:.3px}
+.sub{color:var(--muted);font-size:12.5px}
+.sub b{color:var(--accent);font-weight:600}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+input[type=search],select{font:inherit;font-size:13px;padding:7px 10px;border:1px solid var(--line);
+  border-radius:8px;background:var(--card);color:var(--ink);outline:none}
+input[type=search]{flex:1 1 240px;min-width:200px}
+input[type=search]:focus,select:focus{border-color:var(--accent2)}
+.count{font-size:12.5px;color:var(--muted);margin-left:auto;white-space:nowrap}
+main{padding:18px 22px 60px}
+.empty{color:var(--muted);font-size:14px;padding:40px 0;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;
+  display:flex;flex-direction:column;cursor:pointer;transition:.16s}
+.card:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(60,40,20,.10);border-color:#cbbca6}
+.cover{aspect-ratio:2/3;background:#ece4d6;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.cover img{width:100%;height:100%;object-fit:cover;display:block}
+.body{padding:10px 11px 12px;display:flex;flex-direction:column;gap:4px;flex:1}
+.t{font-size:13.5px;font-weight:600;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;
+  -webkit-box-orient:vertical;overflow:hidden}
+.a{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{font-size:11.5px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:6px}
+.star{color:#b8860b}
+.tag{font-size:11px;color:var(--accent);background:#f2e7d6;border-radius:99px;padding:1px 7px;align-self:flex-start}
+footer{color:var(--muted);font-size:12px;padding:0 22px 40px;max-width:900px}
+footer a{color:var(--accent)}
+.modal{position:fixed;inset:0;background:rgba(30,24,18,.55);display:none;align-items:center;
+  justify-content:center;padding:20px;z-index:50}
+.modal.on{display:flex}
+.sheet{background:var(--card);border-radius:14px;max-width:820px;width:100%;max-height:88vh;overflow:auto;
+  padding:24px;position:relative}
+.detail{display:grid;grid-template-columns:210px 1fr;gap:24px}
+.sheet .cover2{aspect-ratio:2/3;border-radius:8px;overflow:hidden;background:#ece4d6}
+.sheet .cover2 img{width:100%;height:100%;object-fit:cover}
+.sheet h2{margin:0 0 6px;font-size:19px;line-height:1.35}
+.sheet .by{color:var(--muted);font-size:13px;margin-bottom:10px}
+.sheet .desc{font-size:13.5px;white-space:pre-wrap;max-height:38vh;overflow:auto;margin:10px 0 14px}
+.kv{font-size:12.5px;color:var(--muted);display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin-bottom:12px}
+.kv b{color:var(--ink);font-weight:500}
+.btn{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;font-size:13px;
+  padding:8px 14px;border-radius:8px}
+.btn:hover{background:var(--accent2)}
+.close{position:absolute;top:10px;right:14px;font-size:24px;color:var(--muted);cursor:pointer;background:none;border:0}
+.sheet h2{margin:0 0 6px;font-size:19px;line-height:1.35}
+.sheet .by{color:var(--muted);font-size:13px;margin-bottom:12px}
+.sheet .desc{font-size:13.5px;white-space:pre-wrap;margin:10px 0 16px}
+@media(max-width:640px){.detail{grid-template-columns:1fr}.sheet .cover2{max-width:170px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>亚马逊美区 · 中文免费 Kindle 书</h1>
+  <div class="sub" id="sub">正在加载…</div>
+  <div class="toolbar">
+    <input type="search" id="q" placeholder="搜索书名、作者、简介、出版社…">
+    <select id="cat"><option value="">全部分类</option></select>
+    <select id="lang"><option value="">简繁不限</option><option value="简体">简体中文</option><option value="繁体">繁体中文</option></select>
+    <select id="sort">
+      <option value="best">推荐排序</option>
+      <option value="rate">按评分排序</option>
+      <option value="pop">按评论数排序</option>
+      <option value="title">按书名排序</option>
+      <option value="date">按出版日期排序</option>
+    </select>
+    <span class="count" id="count"></span>
+  </div>
+</header>
+<main><div class="grid" id="grid"></div></main>
+<footer>
+  数据每天自动更新，最后一次：<span id="updated">—</span>。价格与可售状态随时可能变动，免费书可能改回收费，购买前以亚马逊页面为准。
+  本站只收录 amazon.com 上标价 $0.00、语言为中文的 Kindle 电子书，不含 Kindle Unlimited 借阅。<br>
+  <a href="https://github.com/" id="repo">源码与数据</a>
+</footer>
+
+<div class="modal" id="modal"><div class="sheet" id="sheet"><button class="close" id="close">×</button><div id="sheetBody"></div></div></div>
+
+<script>
+const q = document.getElementById('q'), catSel = document.getElementById('cat'),
+      langSel = document.getElementById('lang'), sortSel = document.getElementById('sort'),
+      grid = document.getElementById('grid'), countEl = document.getElementById('count'),
+      subEl = document.getElementById('sub'), updatedEl = document.getElementById('updated');
+let BOOKS = [];
+const norm = s => (s||'').toLowerCase();
+const esc = s => (s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function score(b){ const v=b.reviews||0, r=parseFloat(b.rating)||0; return (r*v + 4.2*25)/(v+25); }
+
+function card(b){
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.innerHTML = `<div class="cover">${b.thumb?`<img loading="lazy" src="${b.thumb}" alt="${esc(b.title)}">`:''}</div>
+    <div class="body">
+      ${b.cat?`<span class="tag">${esc(b.cat)}</span>`:''}
+      <div class="t">${esc(b.title)}</div>
+      <div class="a">${esc(b.author||'佚名')}</div>
+      <div class="meta">
+        ${b.rating?`<span class="star">★ ${b.rating}</span>`:''}
+        ${b.reviews?`<span>${b.reviews} 评</span>`:''}
+        ${b.pages?`<span>${esc(b.pages)}</span>`:''}
+      </div>
+    </div>`;
+  el.onclick = () => openModal(b);
+  return el;
+}
+
+function render(list){
+  grid.replaceChildren(...list.map(card));
+  if (!list.length) grid.innerHTML = '<div class="empty">没有匹配的书</div>';
+  countEl.textContent = `${list.length} / ${BOOKS.length} 本`;
+}
+
+function apply(){
+  const kw = norm(q.value.trim());
+  let out = BOOKS.filter(b => {
+    if (catSel.value && b.cat !== catSel.value) return false;
+    if (langSel.value && b.lang !== langSel.value) return false;
+    if (kw && !norm(b.title+' '+b.author+' '+b.desc+' '+b.publisher+' '+b.cat).includes(kw)) return false;
+    return true;
+  });
+  const s = sortSel.value;
+  if (s === 'best') out.sort((a,b) => score(b)-score(a) || b.reviews-a.reviews);
+  else if (s === 'rate') out.sort((a,b) => (parseFloat(b.rating)||0)-(parseFloat(a.rating)||0) || b.reviews-a.reviews);
+  else if (s === 'pop') out.sort((a,b) => b.reviews-a.reviews || (parseFloat(b.rating)||0)-(parseFloat(a.rating)||0));
+  else if (s === 'title') out.sort((a,b) => a.title.localeCompare(b.title,'zh'));
+  else out.sort((a,b) => new Date(b.date||0)-new Date(a.date||0));
+  render(out);
+}
+
+function openModal(b){
+  document.getElementById('sheetBody').innerHTML = `
+    <div class="detail">
+      <div class="cover2">${b.cover?`<img src="${b.cover}" alt="">`:''}</div>
+      <div class="info">
+        <h2>${esc(b.title)}</h2>
+        <div class="by">${esc(b.author||'佚名')}</div>
+        <div class="kv">
+          <span>语言</span><b>${esc(b.lang||'中文')}</b>
+          <span>分类</span><b>${esc(b.cat||'—')}</b>
+          <span>出版社</span><b>${esc(b.publisher||'—')}</b>
+          <span>出版日期</span><b>${esc(b.date||'—')}</b>
+          <span>页数</span><b>${esc(b.pages||'—')}</b>
+          <span>评分</span><b>${b.rating?`★ ${b.rating}${b.reviews?`（${b.reviews} 条评价）`:''}`:'暂无'}</b>
+        </div>
+        <div class="desc">${esc(b.desc||'（该书商品页未提供简介）')}</div>
+        <a class="btn" href="${b.url}" target="_blank" rel="noopener">在亚马逊查看（$0.00）</a>
+      </div>
+    </div>`;
+  document.getElementById('modal').classList.add('on');
+}
+
+document.getElementById('close').onclick = () => document.getElementById('modal').classList.remove('on');
+document.getElementById('modal').onclick = e => { if (e.target.id === 'modal') e.currentTarget.classList.remove('on'); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('modal').classList.remove('on'); });
+[q, catSel, langSel, sortSel].forEach(el => el.addEventListener(el === q ? 'input' : 'change', apply));
+
+async function boot(){
+  try {
+    const [booksRes, metaRes] = await Promise.all([
+      fetch('data/books.json', {cache:'no-store'}),
+      fetch('data/meta.json', {cache:'no-store'}).catch(() => null)
+    ]);
+    BOOKS = await booksRes.json();
+    const meta = metaRes ? await metaRes.json() : {};
+    const cats = [...new Set(BOOKS.map(b => b.cat).filter(Boolean))];
+    catSel.append(...cats.map(c => {
+      const o = document.createElement('option');
+      o.value = c; o.textContent = `${c}（${BOOKS.filter(b => b.cat === c).length}）`;
+      return o;
+    }));
+    const simp = BOOKS.filter(b => b.lang === '简体').length;
+    subEl.innerHTML = `共 <b>${BOOKS.length}</b> 本 · 简体 ${simp} / 繁体 ${BOOKS.length - simp}`
+      + (meta.added_today ? ` · 今日新增 <b>${meta.added_today}</b> 本` : '')
+      + ` · 每天自动更新`;
+    updatedEl.textContent = meta.updated_at || '—';
+    apply();
+  } catch (err) {
+    subEl.textContent = '数据加载失败：' + err.message;
+  }
+}
+boot();
+</script>
+</body>
+</html>

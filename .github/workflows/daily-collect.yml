@@ -1,0 +1,42 @@
+name: daily-collect
+
+on:
+  schedule:
+    # 22:00 UTC = 北京时间 06:00
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+
+      - name: Collect free Chinese Kindle books
+        run: python crawler/collect.py --pages 48 --workers 4 --verify 25
+
+      - name: Commit updated data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data site/data
+          if git diff --staged --quiet; then
+            echo "no data changes today"
+          else
+            git commit -m "data: $(date -u +%F)"
+            git push
+          fi
