@@ -385,10 +385,12 @@ def crawl_listings(langs, workers, pages_override=None, tasks=None, deadline=Non
     return found, failed, stats["attempted"]
 
 
-def crawl_details(asins, workers, delay=0.25):
+def crawl_details(asins, workers, delay=0.25, deadline=None):
     out, failed = {}, []
 
     def work(asin):
+        if deadline and time.time() > deadline:
+            return asin, None
         body = fetch("https://www.amazon.com/dp/" + asin, need='id="productTitle"')
         if not body:
             return asin, None
@@ -411,12 +413,15 @@ def crawl_details(asins, workers, delay=0.25):
     return out, failed
 
 
-def run_detail_rounds(asins, workers, rounds, wait):
+def run_detail_rounds(asins, workers, rounds, wait, deadline=None):
     out, pending = {}, list(asins)
     for r in range(rounds + 1):
         if not pending:
             break
-        got, pending = crawl_details(pending, workers)
+        if deadline and time.time() > deadline:
+            log(f"  time budget exhausted, skipping {len(pending)} remaining detail pages")
+            break
+        got, pending = crawl_details(pending, workers, deadline=deadline)
         out.update(got)
         if pending and r < rounds:
             log(f"  {len(pending)} detail pages failed, sleep {wait // 60} min then retry")
@@ -551,7 +556,8 @@ def run_emit(langs, args, raw, today):
         if args.max_new:
             new_asins = new_asins[:args.max_new]
         log(f"  {code}: {len(items)} free asins, {len(new_asins)} new -> details")
-        details = run_detail_rounds(new_asins, args.workers, 1, 120) if new_asins else {}
+        details = (run_detail_rounds(new_asins, args.workers, 1, 120, deadline=deadline)
+                   if new_asins else {})
         chunk["langs"][code] = {"label": lang["label"], "seen": len(items)}
         chunk["found"].update(items)
         chunk["details"].update(details)
