@@ -333,7 +333,7 @@ def save_json(path, obj):
     os.replace(tmp, path)
 
 
-def crawl_listings(langs, workers, pages_override=None, tasks=None):
+def crawl_listings(langs, workers, pages_override=None, tasks=None, deadline=None):
     """返回 ({lang_code: {asin: card}}, failed_tasks)"""
     from urllib.parse import quote
     if tasks is None:
@@ -362,6 +362,8 @@ def crawl_listings(langs, workers, pages_override=None, tasks=None):
 
     def work(task):
         code, url = task
+        if deadline and time.time() > deadline:
+            return None
         body = fetch(url, need='data-component-type="s-search-result"')
         if not body:
             return task
@@ -512,7 +514,9 @@ def run_emit(langs, args, raw, today):
     多个 GitHub Actions 任务可以并行跑不同语言（各自独立 IP，不容易被限流），
     最后用 merge.py 汇总。"""
     os.makedirs(args.emit_dir, exist_ok=True)
-    found, failed, attempted = crawl_listings(langs, args.workers, args.pages or None)
+    deadline = time.time() + args.time_budget if args.time_budget else None
+    found, failed, attempted = crawl_listings(langs, args.workers, args.pages or None,
+                                              deadline=deadline)
 
     if not failed and not sum(len(v) for v in found.values()):
         log("ERROR: 列表页任务为空，检查 crawler/langs.py 配置")
@@ -524,11 +528,14 @@ def run_emit(langs, args, raw, today):
         bad_ratio = len(failed) / planned if planned else 1.0
         if total and bad_ratio <= 0.4:
             break
+        if deadline and time.time() > deadline:
+            log("  time budget exhausted, skipping listing retry")
+            break
         log(f"  listing retry {r + 1}/{args.retry_rounds}: total={total} "
             f"failed={len(failed)}/{planned} ({(bad_ratio * 100):.0f}%), sleep {args.retry_wait}s")
         time.sleep(args.retry_wait)
         more, failed, attempted = crawl_listings(langs, args.workers, args.pages or None,
-                                                 tasks=failed or None)
+                                                 tasks=failed or None, deadline=deadline)
         planned = attempted + len(failed)
         for code, items in more.items():
             found.setdefault(code, {})
@@ -566,6 +573,7 @@ def main():
     ap.add_argument("--retry-wait", type=int, default=1800, help="两轮之间等待的秒数（默认 30 分钟）")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--publish-only", action="store_true", help="只用本地数据重新生成站点文件")
+    ap.add_argument("--time-budget", type=int, default=0, help="列表页抓取的时间上限（秒），0 = 不限")
     ap.add_argument("--emit-dir", default="", help="分片模式：只抓取，把结果写成 <dir>/<lang>.json，供 merge.py 汇总")
     args = ap.parse_args()
 

@@ -59,7 +59,7 @@ jobs:
       matrix:
         lang: [zh, ja, ko, fr, de, es, it, pt, ru, nl, ar, hi]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -69,7 +69,8 @@ jobs:
         working-directory: crawler
         run: |
           python collect.py --emit-dir ../out --langs ${{ matrix.lang }} \
-            --pages "$PAGES" --max-new "$MAX_NEW" --retry-rounds 1 --retry-wait 300
+            --pages "$PAGES" --max-new "$MAX_NEW" --retry-rounds 1 --retry-wait 300 \
+            --time-budget 720
       - uses: actions/upload-artifact@v4
         with:
           name: chunk-${{ matrix.lang }}
