@@ -352,12 +352,13 @@ def crawl_listings(langs, workers, pages_override=None, tasks=None):
                               f"&rh=p_36%3A-0&s=price-asc-rank&page=1"))
         if not tasks:
             log("  ERROR: 没有可用的语言配置，列表页任务为空")
-            return {l["code"]: {} for l in langs}, []
+            return {l["code"]: {} for l in langs}, [], 0
         random.shuffle(tasks)
 
     found = {l["code"]: {} for l in langs}
     lock = __import__("threading").Lock()
     failed = []
+    stats = {"attempted": 0}
 
     def work(task):
         code, url = task
@@ -366,6 +367,7 @@ def crawl_listings(langs, workers, pages_override=None, tasks=None):
             return task
         items = parse_listing(body, code, "listing")
         with lock:
+            stats["attempted"] += 1
             for it in items:
                 found[code].setdefault(it["asin"], it)
         time.sleep(0.2 + random.random() * 0.4)
@@ -378,7 +380,7 @@ def crawl_listings(langs, workers, pages_override=None, tasks=None):
             if (n + 1) % 25 == 0:
                 log(f"  listings {n + 1}/{len(tasks)} "
                     + " ".join(f"{k}:{len(v)}" for k, v in found.items() if v))
-    return found, failed
+    return found, failed, stats["attempted"]
 
 
 def crawl_details(asins, workers, delay=0.25):
@@ -541,7 +543,7 @@ def main():
         return 0
 
     log("step 1/3 crawl listings")
-    found, failed = crawl_listings(langs, args.workers, args.pages or None)
+    found, failed, attempted = crawl_listings(langs, args.workers, args.pages or None)
 
     def merge_found(target, extra):
         for code, items in extra.items():
@@ -553,15 +555,23 @@ def main():
         log("ERROR: 列表页任务为空，检查 crawler/langs.py 配置")
         return 2
 
+    planned = attempted + len(failed)
     for r in range(args.retry_rounds):
         total = sum(len(v) for v in found.values())
-        if total and not failed:
+        # 偶发几个页面失败（限流抖动）不值得整批重来，留到明天自然会补上；
+        # 只有大面积失败（>40%）或一本都没抓到，才值得等一轮再试。
+        bad_ratio = len(failed) / planned if planned else 1.0
+        if total and bad_ratio <= 0.4:
+            if failed:
+                log(f"  {len(failed)}/{planned} pages failed, below retry threshold; continuing")
             break
-        log(f"  round {r + 1}/{args.retry_rounds}: total={total} failed_pages={len(failed)}; "
+        log(f"  round {r + 1}/{args.retry_rounds}: total={total} "
+            f"failed_pages={len(failed)}/{planned} ({(bad_ratio * 100):.0f}%); "
             f"sleep {args.retry_wait // 60} min")
         time.sleep(args.retry_wait)
-        more, failed = crawl_listings(langs, args.workers, args.pages or None,
-                                      tasks=failed or None)
+        more, failed, attempted = crawl_listings(langs, args.workers, args.pages or None,
+                                                 tasks=failed or None)
+        planned = attempted + len(failed)
         merge_found(found, more)
 
     total_found = sum(len(v) for v in found.values())
