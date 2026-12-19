@@ -30,8 +30,24 @@ SITE = os.path.join(BASE, "site", "data")
 BOOKS_OUT = os.path.join(SITE, "books.json")
 META_OUT = os.path.join(SITE, "meta.json")
 
-UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+# 亚马逊会按 User-Agent 单独限流，单一 UA 被 503 后换一个通常就能继续，
+# 所以每个请求随机挑一个，失败时立刻换。
+UAS = [
+    ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+     "(KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"),
+    ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+     "(KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"),
+    ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
+    ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7; rv:135.0) "
+     "Gecko/20100101 Firefox/135.0"),
+    ("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:134.0) "
+     "Gecko/20100101 Firefox/134.0"),
+    ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+     "(KHTML, like Gecko) Version/18.3 Safari/605.1.15"),
+    ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 "
+     "(KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1"),
+]
 
 CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
 KANA = re.compile(r"[\u3040-\u30ff]")
@@ -132,13 +148,18 @@ def is_block_page(body):
 
 
 def fetch(url, tries=5, need=None):
-    cmd = ["curl", "-sSL", "--compressed", "--max-time", "45",
-           "-A", UA, "-H", "Accept-Language: en-US,en;q=0.9",
-           "-H", "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-           "-w", "\n__HTTP_CODE__:%{http_code}", url]
+    """取页面。每次尝试换一个 User-Agent，被 503/验证码拦了就立刻换 UA 再来。"""
     for attempt in range(tries):
+        ua = random.choice(UAS)
+        cmd = ["curl", "-sSL", "--compressed", "--max-time", "45",
+               "-A", ua,
+               "-H", "Accept-Language: en-US,en;q=0.9",
+               "-H", "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+               "-H", "Accept-Encoding: gzip, deflate, br",
+               "-w", "\n__HTTP_CODE__:%{http_code}", url]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, errors="ignore", timeout=90)
+            proc = subprocess.run(cmd, capture_output=True, text=True, errors="ignore",
+                                  timeout=90)
         except subprocess.TimeoutExpired:
             log(f"  timeout {url[:90]}")
             time.sleep(3 + 4 * attempt)
@@ -153,9 +174,11 @@ def fetch(url, tries=5, need=None):
             ok = False
         if ok:
             return body
-        log(f"  retry {attempt + 1}/{tries} status={code} len={len(body)} {url[:90]}")
-        wait = [5, 20, 60, 180, 300][min(attempt, 4)]
-        time.sleep(wait + random.random() * 3)
+        blocked = code in ("503", "429") or (body and is_block_page(body))
+        log(f"  retry {attempt + 1}/{tries} status={code} len={len(body)}"
+            f"{' (blocked)' if blocked else ''} ua={ua[13:40]} {url[:60]}")
+        # 被拦时换 UA 快速重试；网络错误才走长退避
+        time.sleep((1 + attempt * 2) if blocked else (5 + 5 * attempt))
     return None
 
 
@@ -315,7 +338,6 @@ def crawl_listings(langs, workers, pages_override=None, tasks=None):
     from urllib.parse import quote
     if tasks is None:
         tasks = []
-    if tasks is None:
         for lang in langs:
             pages = pages_override or lang.get("pages", 16)
             for node in lang["nodes"]:
@@ -328,6 +350,9 @@ def crawl_listings(langs, workers, pages_override=None, tasks=None):
                 tasks.append((lang["code"],
                               f"https://www.amazon.com/s?k={quote(kw)}&i=digital-text"
                               f"&rh=p_36%3A-0&s=price-asc-rank&page=1"))
+        if not tasks:
+            log("  ERROR: 没有可用的语言配置，列表页任务为空")
+            return {l["code"]: {} for l in langs}, []
         random.shuffle(tasks)
 
     found = {l["code"]: {} for l in langs}
@@ -523,6 +548,10 @@ def main():
             target.setdefault(code, {})
             for asin, card in items.items():
                 target[code].setdefault(asin, card)
+
+    if not failed and not sum(len(v) for v in found.values()):
+        log("ERROR: 列表页任务为空，检查 crawler/langs.py 配置")
+        return 2
 
     for r in range(args.retry_rounds):
         total = sum(len(v) for v in found.values())
