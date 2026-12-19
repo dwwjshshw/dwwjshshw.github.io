@@ -505,6 +505,56 @@ def publish(raw):
     return published
 
 
+
+def run_emit(langs, args, raw, today):
+    """分片模式：只抓取并把结果写到 emit 目录，不做合并/发布。
+
+    多个 GitHub Actions 任务可以并行跑不同语言（各自独立 IP，不容易被限流），
+    最后用 merge.py 汇总。"""
+    os.makedirs(args.emit_dir, exist_ok=True)
+    found, failed, attempted = crawl_listings(langs, args.workers, args.pages or None)
+
+    if not failed and not sum(len(v) for v in found.values()):
+        log("ERROR: 列表页任务为空，检查 crawler/langs.py 配置")
+        return 2
+
+    planned = attempted + len(failed)
+    for r in range(args.retry_rounds):
+        total = sum(len(v) for v in found.values())
+        bad_ratio = len(failed) / planned if planned else 1.0
+        if total and bad_ratio <= 0.4:
+            break
+        log(f"  listing retry {r + 1}/{args.retry_rounds}: total={total} "
+            f"failed={len(failed)}/{planned} ({(bad_ratio * 100):.0f}%), sleep {args.retry_wait}s")
+        time.sleep(args.retry_wait)
+        more, failed, attempted = crawl_listings(langs, args.workers, args.pages or None,
+                                                 tasks=failed or None)
+        planned = attempted + len(failed)
+        for code, items in more.items():
+            found.setdefault(code, {})
+            for asin, card in items.items():
+                found[code].setdefault(asin, card)
+
+    chunk = {"crawled_at": today, "langs": {}, "found": {}, "details": {}}
+    for lang in langs:
+        code = lang["code"]
+        items = found.get(code, {})
+        new_asins = [a for a in items if a not in raw]
+        random.shuffle(new_asins)
+        if args.max_new:
+            new_asins = new_asins[:args.max_new]
+        log(f"  {code}: {len(items)} free asins, {len(new_asins)} new -> details")
+        details = run_detail_rounds(new_asins, args.workers, 1, 120) if new_asins else {}
+        chunk["langs"][code] = {"label": lang["label"], "seen": len(items)}
+        chunk["found"].update(items)
+        chunk["details"].update(details)
+
+    path = os.path.join(args.emit_dir, "+".join(l["code"] for l in langs) + ".json")
+    save_json(path, chunk)
+    log(f"wrote {path}: found={len(chunk['found'])} details={len(chunk['details'])}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=4)
@@ -516,6 +566,7 @@ def main():
     ap.add_argument("--retry-wait", type=int, default=1800, help="两轮之间等待的秒数（默认 30 分钟）")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--publish-only", action="store_true", help="只用本地数据重新生成站点文件")
+    ap.add_argument("--emit-dir", default="", help="分片模式：只抓取，把结果写成 <dir>/<lang>.json，供 merge.py 汇总")
     args = ap.parse_args()
 
     today = dt.date.today().isoformat()
@@ -541,6 +592,9 @@ def main():
         save_json(META_OUT, meta)
         log(f"publish-only: {len(published)} books")
         return 0
+
+    if args.emit_dir:
+        return run_emit(langs, args, raw, today)
 
     log("step 1/3 crawl listings")
     found, failed, attempted = crawl_listings(langs, args.workers, args.pages or None)

@@ -13,20 +13,15 @@ on:
         type: boolean
         default: false
       pages:
-        description: "每种语言翻页数（留空用默认）"
+        description: "每种语言每种排序翻几页"
         type: string
         required: false
-        default: ""
+        default: "8"
       max_new:
-        description: "本次最多新增多少本"
+        description: "每种语言最多新增多少本详情"
         type: string
         required: false
-        default: "400"
-      retry_rounds:
-        description: "失败后隔一段时间再试几轮"
-        type: string
-        required: false
-        default: "3"
+        default: "60"
 
 permissions:
   contents: write
@@ -37,39 +32,70 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+env:
+  PAGES: ${{ inputs.pages || '8' }}
+  MAX_NEW: ${{ inputs.max_new || '60' }}
+
 jobs:
-  build:
+  probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.probe
     runs-on: ubuntu-latest
-    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Probe Amazon access
-        if: github.event_name == 'workflow_dispatch' && inputs.probe
-        run: python crawler/probe.py
+        working-directory: crawler
+        run: python probe.py
 
-      - name: Collect free Kindle books
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.probe)
-        env:
-          PAGES: ${{ inputs.pages }}
-          MAX_NEW: ${{ inputs.max_new }}
-          RETRY_ROUNDS: ${{ inputs.retry_rounds }}
+  crawl:
+    if: github.event_name != 'push' && !(github.event_name == 'workflow_dispatch' && inputs.probe)
+    # 每种语言一个独立 runner：各自独立出口 IP，亚马逊的限流被摊开，
+    # 整体几分钟就能跑完，也不会因为某个语言被拦就整轮失败。
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        lang: [zh, ja, ko, fr, de, es, it, pt, ru, nl, ar, hi]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Crawl ${{ matrix.lang }}
+        working-directory: crawler
         run: |
-          ARGS="--workers 4 --verify 25 --retry-wait 1800"
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            ARGS="$ARGS --max-new 400 --retry-rounds 3"
-          else
-            ARGS="$ARGS --max-new ${MAX_NEW:-400} --retry-rounds ${RETRY_ROUNDS:-3}"
-            if [ -n "$PAGES" ]; then ARGS="$ARGS --pages $PAGES"; fi
-          fi
-          python crawler/collect.py $ARGS
+          python collect.py --emit-dir ../out --langs ${{ matrix.lang }} \
+            --pages "$PAGES" --max-new "$MAX_NEW" --retry-rounds 1 --retry-wait 300
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chunk-${{ matrix.lang }}
+          path: out/*.json
+          if-no-files-found: warn
+          retention-days: 3
+
+  publish:
+    needs: crawl
+    if: always() && needs.crawl.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          pattern: chunk-*
+          merge-multiple: true
+      - name: Merge chunks and publish
+        working-directory: crawler
+        run: python merge.py --emit-dir ../out
 
       - name: Commit updated data
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.probe)
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -82,18 +108,18 @@ jobs:
             git push
           fi
 
-      - uses: actions/configure-pages@v5
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-
   deploy:
-    needs: build
+    needs: publish
+    if: always() && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
       - id: deployment
         uses: actions/deploy-pages@v4
