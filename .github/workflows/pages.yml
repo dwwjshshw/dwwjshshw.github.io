@@ -79,7 +79,8 @@ jobs:
 
   publish:
     needs: crawl
-    if: always() && needs.crawl.result == 'success'
+    # 只要有一个语言的分片成功就合并发布，不因为个别语言失败而整轮白跑
+    if: always() && needs.crawl.result != 'cancelled' && needs.crawl.result != 'skipped'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
